@@ -8,18 +8,47 @@ import (
 	"go.sia.tech/core/types"
 )
 
+var (
+	// maxStoragePrice caps the storage price and collateral, which are per
+	// byte per block.
+	maxStoragePrice = types.NewCurrency64(1 << 60)
+	// maxBandwidthPrice caps the ingress and egress prices, which are per
+	// byte.
+	maxBandwidthPrice = types.NewCurrency64(math.MaxUint64)
+	// maxFreeSectorPrice caps the free sector price at the bandwidth cap
+	// times the sector size.
+	maxFreeSectorPrice = maxBandwidthPrice.Mul64(SectorSize)
+	// maxContractPrice caps the contract price at about 1.3 million SC.
+	maxContractPrice = types.NewCurrency(0, 1<<36)
+)
+
 func rpcBadRequestError(format string, args ...any) error {
 	return NewRPCError(ErrorCodeBadRequest, fmt.Sprintf(format, args...))
 }
 
 // Validate checks the host prices for validity. It returns an error if the
-// prices have expired or the signature is invalid.
+// prices have expired, the signature is invalid, or a price is high enough to
+// overflow cost calculations.
 func (hp *HostPrices) Validate(pk types.PublicKey) error {
 	if time.Until(hp.ValidUntil) <= 0 {
 		return ErrPricesExpired
 	}
 	if !pk.VerifyHash(hp.SigHash(), hp.Signature) {
 		return ErrInvalidSignature
+	}
+	switch {
+	case hp.ContractPrice.Cmp(maxContractPrice) > 0:
+		return fmt.Errorf("%w: contract price %v exceeds %v", ErrPricesTooHigh, hp.ContractPrice, maxContractPrice)
+	case hp.Collateral.Cmp(maxStoragePrice) > 0:
+		return fmt.Errorf("%w: collateral %v exceeds %v", ErrPricesTooHigh, hp.Collateral, maxStoragePrice)
+	case hp.StoragePrice.Cmp(maxStoragePrice) > 0:
+		return fmt.Errorf("%w: storage price %v exceeds %v", ErrPricesTooHigh, hp.StoragePrice, maxStoragePrice)
+	case hp.IngressPrice.Cmp(maxBandwidthPrice) > 0:
+		return fmt.Errorf("%w: ingress price %v exceeds %v", ErrPricesTooHigh, hp.IngressPrice, maxBandwidthPrice)
+	case hp.EgressPrice.Cmp(maxBandwidthPrice) > 0:
+		return fmt.Errorf("%w: egress price %v exceeds %v", ErrPricesTooHigh, hp.EgressPrice, maxBandwidthPrice)
+	case hp.FreeSectorPrice.Cmp(maxFreeSectorPrice) > 0:
+		return fmt.Errorf("%w: free sector price %v exceeds %v", ErrPricesTooHigh, hp.FreeSectorPrice, maxFreeSectorPrice)
 	}
 	return nil
 }
