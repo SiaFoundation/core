@@ -29,6 +29,9 @@ var (
 	ErrTokenExpired = NewRPCError(ErrorCodeBadRequest, "account token expired")
 	// ErrPricesExpired is returned when the host's prices have expired.
 	ErrPricesExpired = NewRPCError(ErrorCodeBadRequest, "prices expired")
+	// ErrPricesTooHigh is returned when the host's prices are high enough to
+	// overflow cost calculations.
+	ErrPricesTooHigh = NewRPCError(ErrorCodeBadRequest, "prices too high")
 	// ErrInvalidSignature is returned when a signature is invalid.
 	ErrInvalidSignature = NewRPCError(ErrorCodeBadRequest, "invalid signature")
 	// ErrNotEnoughFunds is returned when a client has insufficient funds to
