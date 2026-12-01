@@ -9195,3 +9195,25 @@ func TestValidateOrphanRequiresV2(t *testing.T) {
 		cs, _ = ApplyBlock(cs, b, V1BlockSupplement{}, time.Time{})
 	}
 }
+
+func TestValidateV2CurrencyOverflowInputs(t *testing.T) {
+	n, genesisBlock := testnet()
+	n.HardforkV2.AllowHeight = 0
+	n.HardforkV2.RequireHeight = 0
+	_, cs := newConsensusDB(n, genesisBlock)
+	ms := NewMidState(cs)
+
+	key := types.GeneratePrivateKey()
+	sp := types.PolicyPublicKey(key.PublicKey())
+	diff := ms.createSiacoinElement(types.SiacoinOutputID{1}, types.SiacoinOutput{Value: types.Siacoins(1), Address: sp.Address()})
+	txn := types.V2Transaction{
+		SiacoinInputs: []types.V2SiacoinInput{{Parent: diff.SiacoinElement.Share(), SatisfiedPolicy: types.SatisfiedPolicy{Policy: sp}}},
+		FileContractResolutions: []types.V2FileContractResolution{{
+			Resolution: &types.V2FileContractRenewal{RenterRollover: types.MaxCurrency},
+		}},
+	}
+	txn.SiacoinInputs[0].SatisfiedPolicy.Signatures = []types.Signature{key.SignHash(ms.base.InputSigHash(txn))}
+	if err := ValidateV2Transaction(ms, txn); err == nil || !strings.Contains(err.Error(), "transaction outputs exceed inputs") {
+		t.Fatalf("expected overflow error, got %v", err)
+	}
+}
