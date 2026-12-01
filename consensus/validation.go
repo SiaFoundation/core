@@ -550,6 +550,9 @@ func validateV2CurrencyOverflow(ms *MidState, txn types.V2Transaction) error {
 		add(ms.base.V2FileContractTax(fc))
 	}
 
+	for _, sci := range txn.SiacoinInputs {
+		add(sci.Parent.SiacoinOutput.Value)
+	}
 	for _, sco := range txn.SiacoinOutputs {
 		add(sco.Value)
 	}
