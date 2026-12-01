@@ -612,13 +612,21 @@ func (ms *MidState) ApplyV2Transaction(txn types.V2Transaction) {
 	txid := txn.ID()
 
 	for _, sci := range txn.SiacoinInputs {
-		ms.spendSiacoinElement(sci.Parent.Share(), txid)
+		sce := sci.Parent.Share()
+		if sce.StateElement.LeafIndex == types.UnassignedLeafIndex {
+			sce.StateElement.MerkleProof = nil // ephemeral elements have no proof yet
+		}
+		ms.spendSiacoinElement(sce, txid)
 	}
 	for i, sco := range txn.SiacoinOutputs {
 		ms.createSiacoinElement(txn.SiacoinOutputID(txid, i), sco)
 	}
 	for _, sfi := range txn.SiafundInputs {
-		ms.spendSiafundElement(sfi.Parent.Share(), txid)
+		sfe := sfi.Parent.Share()
+		if sfe.StateElement.LeafIndex == types.UnassignedLeafIndex {
+			sfe.StateElement.MerkleProof = nil // ephemeral elements have no proof yet
+		}
+		ms.spendSiafundElement(sfe, txid)
 		claimPortion := ms.siafundTaxRevenue.Sub(sfi.Parent.ClaimStart).Div64(ms.base.SiafundCount()).Mul64(sfi.Parent.SiafundOutput.Value)
 		ms.createImmatureSiacoinElement(sfi.Parent.ID.V2ClaimOutputID(), types.SiacoinOutput{Value: claimPortion, Address: sfi.ClaimAddress})
 	}
