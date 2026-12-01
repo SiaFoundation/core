@@ -9151,18 +9151,47 @@ func TestApplyEphemeralClearsProof(t *testing.T) {
 
 func TestValidateOrphanRequiresV2(t *testing.T) {
 	n, genesisBlock := testnet()
-	n.HardforkV2.AllowHeight = 0
-	n.HardforkV2.RequireHeight = 0
+	n.HardforkV2.AllowHeight = 2
+	n.HardforkV2.RequireHeight = 4
 	_, cs := newConsensusDB(n, genesisBlock)
 
-	// an otherwise valid v1 block must be rejected after the require height
-	b := types.Block{
-		ParentID:     cs.Index.ID,
-		Timestamp:    types.CurrentTimestamp(),
-		MinerPayouts: []types.SiacoinOutput{{Value: cs.BlockReward()}},
+	mineBlock := func(v2 bool) types.Block {
+		b := types.Block{
+			ParentID:     cs.Index.ID,
+			Timestamp:    cs.PrevTimestamps[0].Add(time.Minute),
+			MinerPayouts: []types.SiacoinOutput{{Value: cs.BlockReward()}},
+		}
+		if v2 {
+			b.V2 = &types.V2BlockData{
+				Height:     cs.Index.Height + 1,
+				Commitment: cs.Commitment(b.MinerPayouts[0].Address, nil, nil),
+			}
+		}
+		findBlockNonce(cs, &b)
+		return b
 	}
-	findBlockNonce(cs, &b)
-	if err := ValidateBlock(cs, b, V1BlockSupplement{}); err == nil || !strings.Contains(err.Error(), "v1 blocks are not allowed") {
-		t.Fatalf("expected v1 block to be rejected, got %v", err)
+
+	// v1 blocks are valid before the require height and invalid after it;
+	// apply a valid block at each height to advance the chain
+	for height := uint64(1); height <= n.HardforkV2.RequireHeight+1; height++ {
+		b := mineBlock(false)
+		if height < n.HardforkV2.RequireHeight {
+			if err := ValidateOrphan(cs, b); err != nil {
+				t.Fatalf("height %v: ValidateOrphan rejected v1 block: %v", height, err)
+			} else if err := ValidateBlock(cs, b, V1BlockSupplement{}); err != nil {
+				t.Fatalf("height %v: ValidateBlock rejected v1 block: %v", height, err)
+			}
+		} else {
+			if err := ValidateOrphan(cs, b); err == nil || !strings.Contains(err.Error(), "v1 blocks are not allowed") {
+				t.Fatalf("height %v: expected ValidateOrphan to reject v1 block, got %v", height, err)
+			} else if err := ValidateBlock(cs, b, V1BlockSupplement{}); err == nil || !strings.Contains(err.Error(), "v1 blocks are not allowed") {
+				t.Fatalf("height %v: expected ValidateBlock to reject v1 block, got %v", height, err)
+			}
+			b = mineBlock(true)
+			if err := ValidateBlock(cs, b, V1BlockSupplement{}); err != nil {
+				t.Fatalf("height %v: ValidateBlock rejected v2 block: %v", height, err)
+			}
+		}
+		cs, _ = ApplyBlock(cs, b, V1BlockSupplement{}, time.Time{})
 	}
 }
