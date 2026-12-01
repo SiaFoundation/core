@@ -9148,3 +9148,21 @@ func TestApplyEphemeralClearsProof(t *testing.T) {
 		t.Fatal("transaction was modified")
 	}
 }
+
+func TestValidateOrphanRequiresV2(t *testing.T) {
+	n, genesisBlock := testnet()
+	n.HardforkV2.AllowHeight = 0
+	n.HardforkV2.RequireHeight = 0
+	_, cs := newConsensusDB(n, genesisBlock)
+
+	// an otherwise valid v1 block must be rejected after the require height
+	b := types.Block{
+		ParentID:     cs.Index.ID,
+		Timestamp:    types.CurrentTimestamp(),
+		MinerPayouts: []types.SiacoinOutput{{Value: cs.BlockReward()}},
+	}
+	findBlockNonce(cs, &b)
+	if err := ValidateBlock(cs, b, V1BlockSupplement{}); err == nil || !strings.Contains(err.Error(), "v1 blocks are not allowed") {
+		t.Fatalf("expected v1 block to be rejected, got %v", err)
+	}
+}
