@@ -9115,3 +9115,36 @@ func TestValidateV2FileContractsResolutions(t *testing.T) {
 		})
 	}
 }
+
+// TestApplyEphemeralClearsProof tests that spending an ephemeral element does
+// not copy the input's Merkle proof into the element diff. The proof of an
+// ephemeral input is never validated, and addLeaves appends to it, so a
+// non-empty proof would corrupt the proof and tree nodes reported by
+// ApplyUpdate.
+func TestApplyEphemeralClearsProof(t *testing.T) {
+	n, genesisBlock := testnet()
+	_, cs := newConsensusDB(n, genesisBlock)
+	ms := NewMidState(cs)
+
+	// create ephemeral elements and spend them with a junk proof
+	junk := []types.Hash256{{1}, {2}}
+	sce := ms.createSiacoinElement(types.SiacoinOutputID{1}, types.SiacoinOutput{Value: types.Siacoins(1)}).SiacoinElement.Copy()
+	sce.StateElement.MerkleProof = junk
+	sfe := ms.createSiafundElement(types.SiafundOutputID{2}, types.SiafundOutput{Value: 1}).SiafundElement.Copy()
+	sfe.StateElement.MerkleProof = junk
+
+	txn := types.V2Transaction{
+		SiacoinInputs: []types.V2SiacoinInput{{Parent: sce}},
+		SiafundInputs: []types.V2SiafundInput{{Parent: sfe}},
+	}
+	ms.ApplyV2Transaction(txn)
+
+	// the diffs must have no proof, and the transaction must be unmodified
+	if p := ms.sces[ms.elements[sce.ID]].SiacoinElement.StateElement.MerkleProof; len(p) != 0 {
+		t.Fatal("ephemeral siacoin element retained proof")
+	} else if p := ms.sfes[ms.elements[sfe.ID]].SiafundElement.StateElement.MerkleProof; len(p) != 0 {
+		t.Fatal("ephemeral siafund element retained proof")
+	} else if len(txn.SiacoinInputs[0].Parent.StateElement.MerkleProof) != 2 || len(txn.SiafundInputs[0].Parent.StateElement.MerkleProof) != 2 {
+		t.Fatal("transaction was modified")
+	}
+}
