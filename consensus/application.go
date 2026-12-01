@@ -426,6 +426,9 @@ func (ms *MidState) createImmatureSiacoinElement(id types.SiacoinOutputID, sco t
 func (ms *MidState) spendSiacoinElement(sce types.SiacoinElement, txid types.TransactionID) {
 	sced := ms.recordSiacoinElement(sce.ID)
 	sced.SiacoinElement = sce.Copy()
+	if sce.StateElement.LeafIndex == types.UnassignedLeafIndex {
+		sced.SiacoinElement.StateElement.MerkleProof = nil // ephemeral elements have no proof yet
+	}
 	sced.Spent = true
 	ms.spends[sce.ID] = txid
 }
@@ -454,6 +457,9 @@ func (ms *MidState) createSiafundElement(id types.SiafundOutputID, sfo types.Sia
 func (ms *MidState) spendSiafundElement(sfe types.SiafundElement, txid types.TransactionID) {
 	sfed := ms.recordSiafundElement(sfe.ID)
 	sfed.SiafundElement = sfe.Copy()
+	if sfe.StateElement.LeafIndex == types.UnassignedLeafIndex {
+		sfed.SiafundElement.StateElement.MerkleProof = nil // ephemeral elements have no proof yet
+	}
 	sfed.Spent = true
 	ms.spends[sfe.ID] = txid
 }
@@ -612,21 +618,13 @@ func (ms *MidState) ApplyV2Transaction(txn types.V2Transaction) {
 	txid := txn.ID()
 
 	for _, sci := range txn.SiacoinInputs {
-		sce := sci.Parent.Share()
-		if sce.StateElement.LeafIndex == types.UnassignedLeafIndex {
-			sce.StateElement.MerkleProof = nil // ephemeral elements have no proof yet
-		}
-		ms.spendSiacoinElement(sce, txid)
+		ms.spendSiacoinElement(sci.Parent.Share(), txid)
 	}
 	for i, sco := range txn.SiacoinOutputs {
 		ms.createSiacoinElement(txn.SiacoinOutputID(txid, i), sco)
 	}
 	for _, sfi := range txn.SiafundInputs {
-		sfe := sfi.Parent.Share()
-		if sfe.StateElement.LeafIndex == types.UnassignedLeafIndex {
-			sfe.StateElement.MerkleProof = nil // ephemeral elements have no proof yet
-		}
-		ms.spendSiafundElement(sfe, txid)
+		ms.spendSiafundElement(sfi.Parent.Share(), txid)
 		claimPortion := ms.siafundTaxRevenue.Sub(sfi.Parent.ClaimStart).Div64(ms.base.SiafundCount()).Mul64(sfi.Parent.SiafundOutput.Value)
 		ms.createImmatureSiacoinElement(sfi.Parent.ID.V2ClaimOutputID(), types.SiacoinOutput{Value: claimPortion, Address: sfi.ClaimAddress})
 	}
