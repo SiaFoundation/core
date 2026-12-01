@@ -9182,9 +9182,9 @@ func TestValidateOrphanRequiresV2(t *testing.T) {
 				t.Fatalf("height %v: ValidateBlock rejected v1 block: %v", height, err)
 			}
 		} else {
-			if err := ValidateOrphan(cs, b); err == nil || !strings.Contains(err.Error(), "v1 blocks are not allowed") {
+			if err := ValidateOrphan(cs, b); !errors.Is(err, ErrV1BlockAfterRequireHeight) {
 				t.Fatalf("height %v: expected ValidateOrphan to reject v1 block, got %v", height, err)
-			} else if err := ValidateBlock(cs, b, V1BlockSupplement{}); err == nil || !strings.Contains(err.Error(), "v1 blocks are not allowed") {
+			} else if err := ValidateBlock(cs, b, V1BlockSupplement{}); !errors.Is(err, ErrV1BlockAfterRequireHeight) {
 				t.Fatalf("height %v: expected ValidateBlock to reject v1 block, got %v", height, err)
 			}
 			b = mineBlock(true)
