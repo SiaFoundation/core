@@ -489,12 +489,9 @@ func TestRefreshPartialRolloverCost(t *testing.T) {
 	}
 }
 
-// TestPriceCapsDoNotOverflow checks that cost calculations do not panic with
-// prices at the caps enforced by HostPrices.Validate, for a 64 TiB contract
-// lasting 2^20 blocks.
 func TestPriceCapsDoNotOverflow(t *testing.T) {
 	const (
-		filesize = 64 << 40
+		filesize = 64 << 40 // 64 TiB
 		sectors  = filesize / SectorSize
 		duration = 1 << 20
 	)
@@ -506,7 +503,6 @@ func TestPriceCapsDoNotOverflow(t *testing.T) {
 		EgressPrice:     maxBandwidthPrice,
 		FreeSectorPrice: maxFreeSectorPrice,
 	}
-	// more than the current siacoin supply
 	supply := types.Siacoins(1).Mul64(1 << 36)
 	cs := consensus.State{}
 
@@ -545,23 +541,19 @@ func TestPriceCapsDoNotOverflow(t *testing.T) {
 	_ = usage.RenterCost()
 
 	refreshParams := RPCRefreshContractParams{Allowance: supply, Collateral: supply}
-	for _, refresh := range []func(types.V2FileContract, HostPrices, types.Address, RPCRefreshContractParams) (types.V2FileContractRenewal, Usage){
-		RefreshContractPartialRollover,
-		RefreshContractFullRollover,
-	} {
-		renewal, usage := refresh(fc, prices, types.Address{}, refreshParams)
-		_, _ = RefreshCost(cs, prices, renewal, supply)
-		_ = usage.RenterCost()
-	}
+	renewal, usage = RefreshContractPartialRollover(fc, prices, types.Address{}, refreshParams)
+	_, _ = RefreshCost(cs, prices, renewal, supply)
+	_ = usage.RenterCost()
+
+	renewal, usage = RefreshContractFullRollover(fc, prices, types.Address{}, refreshParams)
+	_, _ = RefreshCost(cs, prices, renewal, supply)
+	_ = usage.RenterCost()
 }
 
 func TestReviseForAppendSectorsExpired(t *testing.T) {
 	fc := types.V2FileContract{ExpirationHeight: 100}
 	for _, height := range []uint64{100, 101, math.MaxUint64} {
-		// zero prices make the underflowed duration free, so only the
-		// height check can reject it
-		prices := HostPrices{TipHeight: height}
-		if _, _, err := ReviseForAppendSectors(fc, prices, types.Hash256{}, 1); ErrorCode(err) != ErrorCodeBadRequest {
+		if _, _, err := ReviseForAppendSectors(fc, HostPrices{TipHeight: height}, types.Hash256{}, 1); ErrorCode(err) != ErrorCodeBadRequest {
 			t.Fatalf("height %d: expected bad request, got %v", height, err)
 		}
 	}
