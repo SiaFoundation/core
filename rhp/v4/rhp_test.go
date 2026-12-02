@@ -163,7 +163,10 @@ func TestRenewalCost(t *testing.T) {
 			tc.Modify(&contract, &params)
 
 			prices.TipHeight = renewalHeight
-			renewal, _ := RenewContract(contract, prices, hostAddressNew, params)
+			renewal, _, err := RenewContract(contract, prices, hostAddressNew, params)
+			if err != nil {
+				t.Fatal(err)
+			}
 			tax := cs.V2FileContractTax(renewal.NewContract)
 			renter, host := RenewalCost(cs, renewal, minerFee)
 			if !renter.Equals(tc.RenterCost.Add(tax).Add(minerFee)) {
@@ -486,6 +489,115 @@ func TestRefreshPartialRolloverCost(t *testing.T) {
 				t.Fatalf("expected contract capacity %d, got %d", contract.Capacity, refresh.NewContract.Capacity)
 			}
 		})
+	}
+}
+
+func TestPriceCapsDoNotOverflow(t *testing.T) {
+	const (
+		filesize = 64 << 40 // 64 TiB
+		sectors  = filesize / SectorSize
+		duration = 1 << 20
+	)
+	prices := HostPrices{
+		ContractPrice:   maxContractPrice,
+		Collateral:      maxStoragePrice,
+		StoragePrice:    maxStoragePrice,
+		IngressPrice:    maxBandwidthPrice,
+		EgressPrice:     maxBandwidthPrice,
+		FreeSectorPrice: maxFreeSectorPrice,
+	}
+	supply := types.Siacoins(1).Mul64(1 << 36)
+	cs := consensus.State{}
+
+	usage := prices.RPCReadSectorCost(SectorSize).
+		Add(prices.RPCWriteSectorCost(SectorSize)).
+		Add(prices.RPCSectorRootsCost(sectors)).
+		Add(prices.RPCVerifySectorCost()).
+		Add(prices.RPCFreeSectorsCost(sectors)).
+		Add(prices.RPCAppendSectorsCost(sectors, duration))
+	_ = usage.RenterCost()
+
+	fc := types.V2FileContract{
+		ExpirationHeight: duration,
+		RenterOutput:     types.SiacoinOutput{Value: supply},
+		HostOutput:       types.SiacoinOutput{Value: supply},
+		MissedHostValue:  supply,
+		TotalCollateral:  supply,
+	}
+	if _, _, err := ReviseForAppendSectors(fc, prices, types.Hash256{}, sectors); ErrorCode(err) != ErrorCodePayment {
+		t.Fatalf("expected payment error, got %v", err)
+	}
+	fc.Filesize, fc.Capacity = filesize, filesize
+	if _, _, err := ReviseForFreeSectors(fc, prices, types.Hash256{}, sectors); err != nil {
+		t.Fatal(err)
+	} else if _, _, err := ReviseForSectorRoots(fc, prices, sectors); err != nil {
+		t.Fatal(err)
+	}
+
+	newContract, usage := NewContract(prices, RPCFormContractParams{Allowance: supply, Collateral: supply, ProofHeight: duration}, types.PublicKey{}, types.Address{})
+	_, _ = ContractCost(cs, newContract, supply)
+	_ = usage.RenterCost()
+
+	fc.ExpirationHeight = 0
+	renewal, usage, err := RenewContract(fc, prices, types.Address{}, RPCRenewContractParams{Allowance: supply, Collateral: supply, ProofHeight: duration - ProofWindow})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = RenewalCost(cs, renewal, supply)
+	_ = usage.RenterCost()
+
+	refreshParams := RPCRefreshContractParams{Allowance: supply, Collateral: supply}
+	renewal, usage = RefreshContractPartialRollover(fc, prices, types.Address{}, refreshParams)
+	_, _ = RefreshCost(cs, prices, renewal, supply)
+	_ = usage.RenterCost()
+
+	renewal, usage = RefreshContractFullRollover(fc, prices, types.Address{}, refreshParams)
+	_, _ = RefreshCost(cs, prices, renewal, supply)
+	_ = usage.RenterCost()
+}
+
+func TestReviseForAppendSectorsExpired(t *testing.T) {
+	fc := types.V2FileContract{ExpirationHeight: 100}
+	for _, height := range []uint64{100, 101, math.MaxUint64} {
+		if _, _, err := ReviseForAppendSectors(fc, HostPrices{TipHeight: height}, types.Hash256{}, 1); ErrorCode(err) != ErrorCodeBadRequest {
+			t.Fatalf("height %d: expected bad request, got %v", height, err)
+		}
+	}
+	if _, _, err := ReviseForAppendSectors(fc, HostPrices{TipHeight: 99}, types.Hash256{}, 1); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestRenewContractHeights(t *testing.T) {
+	fc := types.V2FileContract{ProofHeight: 1000 - ProofWindow, ExpirationHeight: 1000}
+	for _, tc := range []struct{ tip, proofHeight uint64 }{
+		{0, math.MaxUint64 - ProofWindow + 1}, // expiration overflows
+		{2000, 2000 - ProofWindow},            // expires at the tip
+		{0, 1000 - ProofWindow},               // expires with the existing contract
+		{0, 500 - ProofWindow},                // expires before the existing contract
+	} {
+		if _, _, err := RenewContract(fc, HostPrices{TipHeight: tc.tip}, types.Address{}, RPCRenewContractParams{ProofHeight: tc.proofHeight}); ErrorCode(err) != ErrorCodeBadRequest {
+			t.Fatalf("tip %d, proof height %d: expected bad request, got %v", tc.tip, tc.proofHeight, err)
+		}
+	}
+	if _, _, err := RenewContract(fc, HostPrices{TipHeight: 1000}, types.Address{}, RPCRenewContractParams{ProofHeight: 1001 - ProofWindow}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestMaxByteBlocks(t *testing.T) {
+	// 4 PiB for 2^16 blocks would overflow at the price caps
+	const (
+		sectors  = 1 << 30
+		duration = 1 << 16
+	)
+	prices := HostPrices{StoragePrice: maxStoragePrice, Collateral: maxStoragePrice}
+	if _, _, err := ReviseForAppendSectors(types.V2FileContract{ExpirationHeight: duration}, prices, types.Hash256{}, sectors); ErrorCode(err) != ErrorCodeBadRequest {
+		t.Fatalf("expected bad request, got %v", err)
+	}
+	fc := types.V2FileContract{Filesize: sectors * SectorSize, ExpirationHeight: duration}
+	if _, _, err := RenewContract(fc, prices, types.Address{}, RPCRenewContractParams{ProofHeight: 2*duration - ProofWindow}); ErrorCode(err) != ErrorCodeBadRequest {
+		t.Fatalf("expected bad request, got %v", err)
 	}
 }
 

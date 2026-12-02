@@ -134,6 +134,15 @@ func TestValidateOverflow(t *testing.T) {
 		t.Fatal("expected error for overflowing renew collateral")
 	}
 
+	collateralPrices.Collateral = maxStoragePrice
+	collateralPrices.Signature = hostKey.SignHash(collateralPrices.SigHash())
+	renewReq.Prices = collateralPrices
+	renewReq.Renewal.Collateral = types.ZeroCurrency
+	renewReq.Renewal.ProofHeight = 1 << 17
+	if err := renewReq.Validate(pk, types.ChainIndex{}, types.V2FileContract{Filesize: 1 << 52, ProofHeight: 100}, types.MaxCurrency, 1<<20); err == nil {
+		t.Fatal("expected error for overflowing renew risked collateral")
+	}
+
 	refreshReq := RPCRefreshContractRequest{
 		Prices:   collateralPrices,
 		MinerFee: types.Siacoins(1),
@@ -165,6 +174,32 @@ func TestValidatePrices(t *testing.T) {
 
 	if err := prices.Validate(hostKey.PublicKey()); err != nil {
 		t.Fatal(err)
+	}
+
+	prices.ContractPrice = maxContractPrice
+	prices.Collateral = maxStoragePrice
+	prices.StoragePrice = maxStoragePrice
+	prices.IngressPrice = maxBandwidthPrice
+	prices.EgressPrice = maxBandwidthPrice
+	prices.FreeSectorPrice = maxFreeSectorPrice
+	prices.Signature = hostKey.SignHash(prices.SigHash())
+	if err := prices.Validate(hostKey.PublicKey()); err != nil {
+		t.Fatal(err)
+	}
+
+	one := types.NewCurrency64(1)
+	for _, p := range []*types.Currency{
+		&prices.ContractPrice,
+		&prices.Collateral,
+		&prices.StoragePrice,
+		&prices.IngressPrice,
+		&prices.EgressPrice,
+		&prices.FreeSectorPrice,
+	} {
+		*p = p.Add(one)
+		prices.Signature = hostKey.SignHash(prices.SigHash())
+		assertRequestError(t, prices.Validate(hostKey.PublicKey()), ErrPricesTooHigh)
+		*p = p.Sub(one)
 	}
 
 	prices.StoragePrice = types.ZeroCurrency

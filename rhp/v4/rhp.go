@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"strings"
 	"time"
 
@@ -872,7 +873,13 @@ func ReviseForFreeSectors(fc types.V2FileContract, prices HostPrices, newRoot ty
 
 // ReviseForAppendSectors creates a contract revision for the append sectors RPC
 func ReviseForAppendSectors(fc types.V2FileContract, prices HostPrices, root types.Hash256, appended uint64) (types.V2FileContract, Usage, error) {
+	if fc.ExpirationHeight <= prices.TipHeight {
+		return fc, Usage{}, rpcBadRequestError("contract expiration height %d must be greater than tip height %d", fc.ExpirationHeight, prices.TipHeight)
+	}
 	growth := appended - min(appended, (fc.Capacity-fc.Filesize)/SectorSize)
+	if exceedsMaxByteBlocks(SectorSize*growth, fc.ExpirationHeight-prices.TipHeight) {
+		return fc, Usage{}, rpcBadRequestError("appending %d sectors for %d blocks exceeds maximum", growth, fc.ExpirationHeight-prices.TipHeight)
+	}
 	fc.Filesize += SectorSize * appended
 	fc.Capacity += SectorSize * growth
 	fc.FileMerkleRoot = root
@@ -933,7 +940,20 @@ func MaxHostCollateral(hp HostPrices, allowance types.Currency) types.Currency {
 }
 
 // RenewContract creates a contract renewal for the renew RPC
-func RenewContract(fc types.V2FileContract, prices HostPrices, hostAddress types.Address, rp RPCRenewContractParams) (types.V2FileContractRenewal, Usage) {
+func RenewContract(fc types.V2FileContract, prices HostPrices, hostAddress types.Address, rp RPCRenewContractParams) (types.V2FileContractRenewal, Usage, error) {
+	switch {
+	case rp.ProofHeight > math.MaxUint64-ProofWindow:
+		return types.V2FileContractRenewal{}, Usage{}, rpcBadRequestError("proof height %d exceeds maximum", rp.ProofHeight)
+	case rp.ProofHeight+ProofWindow <= prices.TipHeight:
+		return types.V2FileContractRenewal{}, Usage{}, rpcBadRequestError("renewal expiration height %d must be greater than tip height %d", rp.ProofHeight+ProofWindow, prices.TipHeight)
+	case rp.ProofHeight+ProofWindow <= fc.ExpirationHeight:
+		return types.V2FileContractRenewal{}, Usage{}, rpcBadRequestError("renewal expiration height %d must be greater than existing expiration height %d", rp.ProofHeight+ProofWindow, fc.ExpirationHeight)
+	// collateral is risked from the tip and storage is charged from the
+	// existing expiration, so bound the longer of the two
+	case exceedsMaxByteBlocks(fc.Filesize, rp.ProofHeight+ProofWindow-min(prices.TipHeight, fc.ExpirationHeight)):
+		return types.V2FileContractRenewal{}, Usage{}, rpcBadRequestError("contract size %d exceeds maximum for renewal to height %d", fc.Filesize, rp.ProofHeight+ProofWindow)
+	}
+
 	var renewal types.V2FileContractRenewal
 	renewal.FinalRenterOutput = fc.RenterOutput
 	renewal.FinalHostOutput = fc.HostOutput
@@ -995,7 +1015,7 @@ func RenewContract(fc types.V2FileContract, prices HostPrices, hostAddress types
 		RPC:              prices.ContractPrice,
 		Storage:          renewal.NewContract.HostOutput.Value.Sub(renewal.NewContract.TotalCollateral).Sub(prices.ContractPrice),
 		RiskedCollateral: renewal.NewContract.RiskedCollateral(),
-	}
+	}, nil
 }
 
 // RefreshContractPartialRollover creates a contract renewal for the refresh RPC v1.

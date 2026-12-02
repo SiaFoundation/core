@@ -3,23 +3,53 @@ package rhp
 import (
 	"fmt"
 	"math"
+	"math/bits"
 	"time"
 
 	"go.sia.tech/core/types"
 )
+
+var (
+	maxStoragePrice    = types.NewCurrency64(1 << 60)        // per byte per block
+	maxBandwidthPrice  = types.NewCurrency64(math.MaxUint64) // per byte
+	maxFreeSectorPrice = maxBandwidthPrice.Mul64(SectorSize)
+	maxContractPrice   = types.NewCurrency(0, 1<<36) // about 1.3 million SC
+)
+
+// Whether storing bytes for blocks could overflow storage or collateral costs
+// at the price caps.
+func exceedsMaxByteBlocks(bytes, blocks uint64) bool {
+	hi, lo := bits.Mul64(bytes, blocks)
+	return hi > 4 || (hi == 4 && lo != 0) // more than 2^66
+}
 
 func rpcBadRequestError(format string, args ...any) error {
 	return NewRPCError(ErrorCodeBadRequest, fmt.Sprintf(format, args...))
 }
 
 // Validate checks the host prices for validity. It returns an error if the
-// prices have expired or the signature is invalid.
+// prices have expired, the signature is invalid, or a price is high enough to
+// overflow cost calculations.
 func (hp *HostPrices) Validate(pk types.PublicKey) error {
 	if time.Until(hp.ValidUntil) <= 0 {
 		return ErrPricesExpired
 	}
 	if !pk.VerifyHash(hp.SigHash(), hp.Signature) {
 		return ErrInvalidSignature
+	}
+	switch {
+	case hp.ContractPrice.Cmp(maxContractPrice) > 0:
+		return fmt.Errorf("%w: contract price %v exceeds %v", ErrPricesTooHigh, hp.ContractPrice, maxContractPrice)
+	case hp.Collateral.Cmp(maxStoragePrice) > 0:
+		return fmt.Errorf("%w: collateral %v exceeds %v", ErrPricesTooHigh, hp.Collateral, maxStoragePrice)
+	case hp.StoragePrice.Cmp(maxStoragePrice) > 0:
+		return fmt.Errorf("%w: storage price %v exceeds %v", ErrPricesTooHigh, hp.StoragePrice, maxStoragePrice)
+	case hp.IngressPrice.Cmp(maxBandwidthPrice) > 0:
+		return fmt.Errorf("%w: ingress price %v exceeds %v", ErrPricesTooHigh, hp.IngressPrice, maxBandwidthPrice)
+	case hp.EgressPrice.Cmp(maxBandwidthPrice) > 0:
+		return fmt.Errorf("%w: egress price %v exceeds %v", ErrPricesTooHigh, hp.EgressPrice, maxBandwidthPrice)
+	case hp.FreeSectorPrice.Cmp(maxFreeSectorPrice) > 0:
+		return fmt.Errorf("%w: free sector price %v exceeds %v", ErrPricesTooHigh, hp.FreeSectorPrice, maxFreeSectorPrice)
 	}
 	return nil
 }
@@ -185,6 +215,8 @@ func (req *RPCRenewContractRequest) Validate(pk types.PublicKey, tip types.Chain
 		return rpcBadRequestError("allowance must be greater than zero")
 	case req.Renewal.Collateral.Cmp(maxCollateral) > 0:
 		return rpcBadRequestError("collateral %v exceeds max collateral %v", req.Renewal.Collateral, maxCollateral)
+	case exceedsMaxByteBlocks(existing.Filesize, duration):
+		return rpcBadRequestError("contract size %d for %d blocks exceeds maximum", existing.Filesize, duration)
 	}
 
 	// collateral is risked for the entire contract duration
