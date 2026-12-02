@@ -167,48 +167,36 @@ func TestValidatePrices(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	prices.ContractPrice = maxContractPrice
+	prices.Collateral = maxStoragePrice
+	prices.StoragePrice = maxStoragePrice
+	prices.IngressPrice = maxBandwidthPrice
+	prices.EgressPrice = maxBandwidthPrice
+	prices.FreeSectorPrice = maxFreeSectorPrice
+	prices.Signature = hostKey.SignHash(prices.SigHash())
+	if err := prices.Validate(hostKey.PublicKey()); err != nil {
+		t.Fatal(err)
+	}
+
+	one := types.NewCurrency64(1)
+	for _, p := range []*types.Currency{
+		&prices.ContractPrice,
+		&prices.Collateral,
+		&prices.StoragePrice,
+		&prices.IngressPrice,
+		&prices.EgressPrice,
+		&prices.FreeSectorPrice,
+	} {
+		*p = p.Add(one)
+		prices.Signature = hostKey.SignHash(prices.SigHash())
+		assertRequestError(t, prices.Validate(hostKey.PublicKey()), ErrPricesTooHigh)
+		*p = p.Sub(one)
+	}
+
 	prices.StoragePrice = types.ZeroCurrency
 	assertRequestError(t, prices.Validate(hostKey.PublicKey()), ErrInvalidSignature)
 
 	prices.ValidUntil = time.Now().Add(-time.Minute)
 	prices.Signature = hostKey.SignHash(prices.SigHash())
 	assertRequestError(t, prices.Validate(hostKey.PublicKey()), ErrPricesExpired)
-}
-
-func TestValidatePricesTooHigh(t *testing.T) {
-	hostKey := types.GeneratePrivateKey()
-	atCaps := HostPrices{
-		ContractPrice:   maxContractPrice,
-		Collateral:      maxStoragePrice,
-		StoragePrice:    maxStoragePrice,
-		IngressPrice:    maxBandwidthPrice,
-		EgressPrice:     maxBandwidthPrice,
-		FreeSectorPrice: maxFreeSectorPrice,
-		ValidUntil:      time.Now().Add(time.Minute),
-	}
-	atCaps.Signature = hostKey.SignHash(atCaps.SigHash())
-	if err := atCaps.Validate(hostKey.PublicKey()); err != nil {
-		t.Fatal(err)
-	}
-
-	over := func(c types.Currency) types.Currency { return c.Add(types.NewCurrency64(1)) }
-	tests := []struct {
-		name   string
-		modify func(*HostPrices)
-	}{
-		{"contract price", func(p *HostPrices) { p.ContractPrice = over(p.ContractPrice) }},
-		{"collateral", func(p *HostPrices) { p.Collateral = over(p.Collateral) }},
-		{"storage price", func(p *HostPrices) { p.StoragePrice = over(p.StoragePrice) }},
-		{"ingress price", func(p *HostPrices) { p.IngressPrice = over(p.IngressPrice) }},
-		{"egress price", func(p *HostPrices) { p.EgressPrice = over(p.EgressPrice) }},
-		{"free sector price", func(p *HostPrices) { p.FreeSectorPrice = over(p.FreeSectorPrice) }},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			prices := atCaps
-			tt.modify(&prices)
-			prices.Signature = hostKey.SignHash(prices.SigHash())
-			assertRequestError(t, prices.Validate(hostKey.PublicKey()), ErrPricesTooHigh)
-		})
-	}
 }

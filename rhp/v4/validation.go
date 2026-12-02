@@ -9,17 +9,10 @@ import (
 )
 
 var (
-	// maxStoragePrice caps the storage price and collateral, which are per
-	// byte per block.
-	maxStoragePrice = types.NewCurrency64(1 << 60)
-	// maxBandwidthPrice caps the ingress and egress prices, which are per
-	// byte.
-	maxBandwidthPrice = types.NewCurrency64(math.MaxUint64)
-	// maxFreeSectorPrice caps the free sector price at the bandwidth cap
-	// times the sector size.
+	maxStoragePrice    = types.NewCurrency64(1 << 60)        // per byte per block
+	maxBandwidthPrice  = types.NewCurrency64(math.MaxUint64) // per byte
 	maxFreeSectorPrice = maxBandwidthPrice.Mul64(SectorSize)
-	// maxContractPrice caps the contract price at about 1.3 million SC.
-	maxContractPrice = types.NewCurrency(0, 1<<36)
+	maxContractPrice   = types.NewCurrency(0, 1<<36) // about 1.3 million SC
 )
 
 func rpcBadRequestError(format string, args ...any) error {
