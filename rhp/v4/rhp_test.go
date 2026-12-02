@@ -585,6 +585,22 @@ func TestRenewContractHeights(t *testing.T) {
 	}
 }
 
+func TestMaxByteBlocks(t *testing.T) {
+	// 4 PiB for 2^16 blocks would overflow at the price caps
+	const (
+		sectors  = 1 << 30
+		duration = 1 << 16
+	)
+	prices := HostPrices{StoragePrice: maxStoragePrice, Collateral: maxStoragePrice}
+	if _, _, err := ReviseForAppendSectors(types.V2FileContract{ExpirationHeight: duration}, prices, types.Hash256{}, sectors); ErrorCode(err) != ErrorCodeBadRequest {
+		t.Fatalf("expected bad request, got %v", err)
+	}
+	fc := types.V2FileContract{Filesize: sectors * SectorSize, ExpirationHeight: duration}
+	if _, _, err := RenewContract(fc, prices, types.Address{}, RPCRenewContractParams{ProofHeight: 2*duration - ProofWindow}); ErrorCode(err) != ErrorCodeBadRequest {
+		t.Fatalf("expected bad request, got %v", err)
+	}
+}
+
 func TestPoolAttachmentSignature(t *testing.T) {
 	hostKey := types.GeneratePrivateKey()
 	otherHostKey := types.GeneratePrivateKey()

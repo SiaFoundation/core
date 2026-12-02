@@ -134,6 +134,15 @@ func TestValidateOverflow(t *testing.T) {
 		t.Fatal("expected error for overflowing renew collateral")
 	}
 
+	collateralPrices.Collateral = maxStoragePrice
+	collateralPrices.Signature = hostKey.SignHash(collateralPrices.SigHash())
+	renewReq.Prices = collateralPrices
+	renewReq.Renewal.Collateral = types.ZeroCurrency
+	renewReq.Renewal.ProofHeight = 1 << 17
+	if err := renewReq.Validate(pk, types.ChainIndex{}, types.V2FileContract{Filesize: 1 << 52, ProofHeight: 100}, types.MaxCurrency, 1<<20); err == nil {
+		t.Fatal("expected error for overflowing renew risked collateral")
+	}
+
 	refreshReq := RPCRefreshContractRequest{
 		Prices:   collateralPrices,
 		MinerFee: types.Siacoins(1),
