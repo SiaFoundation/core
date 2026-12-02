@@ -877,6 +877,9 @@ func ReviseForAppendSectors(fc types.V2FileContract, prices HostPrices, root typ
 		return fc, Usage{}, rpcBadRequestError("contract expiration height %d must be greater than tip height %d", fc.ExpirationHeight, prices.TipHeight)
 	}
 	growth := appended - min(appended, (fc.Capacity-fc.Filesize)/SectorSize)
+	if exceedsMaxByteBlocks(SectorSize*growth, fc.ExpirationHeight-prices.TipHeight) {
+		return fc, Usage{}, rpcBadRequestError("appending %d sectors for %d blocks exceeds maximum", growth, fc.ExpirationHeight-prices.TipHeight)
+	}
 	fc.Filesize += SectorSize * appended
 	fc.Capacity += SectorSize * growth
 	fc.FileMerkleRoot = root
@@ -945,6 +948,10 @@ func RenewContract(fc types.V2FileContract, prices HostPrices, hostAddress types
 		return types.V2FileContractRenewal{}, Usage{}, rpcBadRequestError("renewal expiration height %d must be greater than tip height %d", rp.ProofHeight+ProofWindow, prices.TipHeight)
 	case rp.ProofHeight+ProofWindow <= fc.ExpirationHeight:
 		return types.V2FileContractRenewal{}, Usage{}, rpcBadRequestError("renewal expiration height %d must be greater than existing expiration height %d", rp.ProofHeight+ProofWindow, fc.ExpirationHeight)
+	// collateral is risked from the tip and storage is charged from the
+	// existing expiration, so bound the longer of the two
+	case exceedsMaxByteBlocks(fc.Filesize, rp.ProofHeight+ProofWindow-min(prices.TipHeight, fc.ExpirationHeight)):
+		return types.V2FileContractRenewal{}, Usage{}, rpcBadRequestError("contract size %d exceeds maximum for renewal to height %d", fc.Filesize, rp.ProofHeight+ProofWindow)
 	}
 
 	var renewal types.V2FileContractRenewal

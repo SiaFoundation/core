@@ -3,6 +3,7 @@ package rhp
 import (
 	"fmt"
 	"math"
+	"math/bits"
 	"time"
 
 	"go.sia.tech/core/types"
@@ -14,6 +15,13 @@ var (
 	maxFreeSectorPrice = maxBandwidthPrice.Mul64(SectorSize)
 	maxContractPrice   = types.NewCurrency(0, 1<<36) // about 1.3 million SC
 )
+
+// Whether storing bytes for blocks could overflow storage or collateral costs
+// at the price caps.
+func exceedsMaxByteBlocks(bytes, blocks uint64) bool {
+	hi, lo := bits.Mul64(bytes, blocks)
+	return hi > 4 || (hi == 4 && lo != 0) // more than 2^66
+}
 
 func rpcBadRequestError(format string, args ...any) error {
 	return NewRPCError(ErrorCodeBadRequest, fmt.Sprintf(format, args...))
@@ -207,6 +215,8 @@ func (req *RPCRenewContractRequest) Validate(pk types.PublicKey, tip types.Chain
 		return rpcBadRequestError("allowance must be greater than zero")
 	case req.Renewal.Collateral.Cmp(maxCollateral) > 0:
 		return rpcBadRequestError("collateral %v exceeds max collateral %v", req.Renewal.Collateral, maxCollateral)
+	case exceedsMaxByteBlocks(existing.Filesize, duration):
+		return rpcBadRequestError("contract size %d for %d blocks exceeds maximum", existing.Filesize, duration)
 	}
 
 	// collateral is risked for the entire contract duration
