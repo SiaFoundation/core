@@ -163,7 +163,10 @@ func TestRenewalCost(t *testing.T) {
 			tc.Modify(&contract, &params)
 
 			prices.TipHeight = renewalHeight
-			renewal, _ := RenewContract(contract, prices, hostAddressNew, params)
+			renewal, _, err := RenewContract(contract, prices, hostAddressNew, params)
+			if err != nil {
+				t.Fatal(err)
+			}
 			tax := cs.V2FileContractTax(renewal.NewContract)
 			renter, host := RenewalCost(cs, renewal, minerFee)
 			if !renter.Equals(tc.RenterCost.Add(tax).Add(minerFee)) {
@@ -536,7 +539,10 @@ func TestPriceCapsDoNotOverflow(t *testing.T) {
 	_ = usage.RenterCost()
 
 	fc.ExpirationHeight = 0
-	renewal, usage := RenewContract(fc, prices, types.Address{}, RPCRenewContractParams{Allowance: supply, Collateral: supply, ProofHeight: duration - ProofWindow})
+	renewal, usage, err := RenewContract(fc, prices, types.Address{}, RPCRenewContractParams{Allowance: supply, Collateral: supply, ProofHeight: duration - ProofWindow})
+	if err != nil {
+		t.Fatal(err)
+	}
 	_, _ = RenewalCost(cs, renewal, supply)
 	_ = usage.RenterCost()
 
@@ -558,6 +564,23 @@ func TestReviseForAppendSectorsExpired(t *testing.T) {
 		}
 	}
 	if _, _, err := ReviseForAppendSectors(fc, HostPrices{TipHeight: 99}, types.Hash256{}, 1); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestRenewContractHeights(t *testing.T) {
+	fc := types.V2FileContract{ProofHeight: 1000 - ProofWindow, ExpirationHeight: 1000}
+	for _, tc := range []struct{ tip, proofHeight uint64 }{
+		{0, math.MaxUint64 - ProofWindow + 1}, // expiration overflows
+		{2000, 2000 - ProofWindow},            // expires at the tip
+		{0, 1000 - ProofWindow},               // expires with the existing contract
+		{0, 500 - ProofWindow},                // expires before the existing contract
+	} {
+		if _, _, err := RenewContract(fc, HostPrices{TipHeight: tc.tip}, types.Address{}, RPCRenewContractParams{ProofHeight: tc.proofHeight}); ErrorCode(err) != ErrorCodeBadRequest {
+			t.Fatalf("tip %d, proof height %d: expected bad request, got %v", tc.tip, tc.proofHeight, err)
+		}
+	}
+	if _, _, err := RenewContract(fc, HostPrices{TipHeight: 1000}, types.Address{}, RPCRenewContractParams{ProofHeight: 1001 - ProofWindow}); err != nil {
 		t.Fatal(err)
 	}
 }
