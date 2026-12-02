@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"strings"
 	"time"
 
@@ -789,26 +790,26 @@ func (d *PoolDetachment) ValidSignature(hostKey types.PublicKey) bool {
 // NewContract creates a new file contract with the given settings.
 func NewContract(p HostPrices, cp RPCFormContractParams, hostKey types.PublicKey, hostAddress types.Address) (types.V2FileContract, Usage) {
 	return types.V2FileContract{
-		Filesize:         0,
-		FileMerkleRoot:   types.Hash256{},
-		ProofHeight:      cp.ProofHeight,
-		ExpirationHeight: cp.ProofHeight + ProofWindow,
-		RenterOutput: types.SiacoinOutput{
-			Value:   cp.Allowance,
-			Address: cp.RenterAddress,
-		},
-		HostOutput: types.SiacoinOutput{
-			Value:   cp.Collateral.Add(p.ContractPrice),
-			Address: hostAddress,
-		},
-		MissedHostValue: cp.Collateral,
-		TotalCollateral: cp.Collateral,
-		RenterPublicKey: cp.RenterPublicKey,
-		HostPublicKey:   hostKey,
-		RevisionNumber:  0,
-	}, Usage{
-		RPC: p.ContractPrice,
-	}
+			Filesize:         0,
+			FileMerkleRoot:   types.Hash256{},
+			ProofHeight:      cp.ProofHeight,
+			ExpirationHeight: cp.ProofHeight + ProofWindow,
+			RenterOutput: types.SiacoinOutput{
+				Value:   cp.Allowance,
+				Address: cp.RenterAddress,
+			},
+			HostOutput: types.SiacoinOutput{
+				Value:   cp.Collateral.Add(p.ContractPrice),
+				Address: hostAddress,
+			},
+			MissedHostValue: cp.Collateral,
+			TotalCollateral: cp.Collateral,
+			RenterPublicKey: cp.RenterPublicKey,
+			HostPublicKey:   hostKey,
+			RevisionNumber:  0,
+		}, Usage{
+			RPC: p.ContractPrice,
+		}
 }
 
 // ContractCost calculates the cost to the host and renter for forming a contract.
@@ -936,7 +937,16 @@ func MaxHostCollateral(hp HostPrices, allowance types.Currency) types.Currency {
 }
 
 // RenewContract creates a contract renewal for the renew RPC
-func RenewContract(fc types.V2FileContract, prices HostPrices, hostAddress types.Address, rp RPCRenewContractParams) (types.V2FileContractRenewal, Usage) {
+func RenewContract(fc types.V2FileContract, prices HostPrices, hostAddress types.Address, rp RPCRenewContractParams) (types.V2FileContractRenewal, Usage, error) {
+	switch {
+	case rp.ProofHeight > math.MaxUint64-ProofWindow:
+		return types.V2FileContractRenewal{}, Usage{}, rpcBadRequestError("proof height %d exceeds maximum", rp.ProofHeight)
+	case rp.ProofHeight+ProofWindow <= prices.TipHeight:
+		return types.V2FileContractRenewal{}, Usage{}, rpcBadRequestError("renewal expiration height %d must be greater than tip height %d", rp.ProofHeight+ProofWindow, prices.TipHeight)
+	case rp.ProofHeight+ProofWindow <= fc.ExpirationHeight:
+		return types.V2FileContractRenewal{}, Usage{}, rpcBadRequestError("renewal expiration height %d must be greater than existing expiration height %d", rp.ProofHeight+ProofWindow, fc.ExpirationHeight)
+	}
+
 	var renewal types.V2FileContractRenewal
 	renewal.FinalRenterOutput = fc.RenterOutput
 	renewal.FinalHostOutput = fc.HostOutput
@@ -998,7 +1008,7 @@ func RenewContract(fc types.V2FileContract, prices HostPrices, hostAddress types
 		RPC:              prices.ContractPrice,
 		Storage:          renewal.NewContract.HostOutput.Value.Sub(renewal.NewContract.TotalCollateral).Sub(prices.ContractPrice),
 		RiskedCollateral: renewal.NewContract.RiskedCollateral(),
-	}
+	}, nil
 }
 
 // RefreshContractPartialRollover creates a contract renewal for the refresh RPC v1.
