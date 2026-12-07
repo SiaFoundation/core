@@ -1,3 +1,16 @@
+## 0.22.0 (2026-12-07)
+
+### Breaking Changes
+
+#### Return an error from RenewContract for invalid renewal heights
+
+`RenewContract` now returns an error if the renewal would not expire after both the tip height and the existing contract.
+
+### Fixes
+
+- Reject contracts too large for cost calculations
+- Reject host prices too high for cost calculations
+
 ## 0.21.9 (2026-11-25)
 
 ### Fixes
