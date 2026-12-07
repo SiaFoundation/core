@@ -1,4 +1,4 @@
-module go.sia.tech/core // v0.21.9
+module go.sia.tech/core // v0.22.0
 
 go 1.26.0
 
