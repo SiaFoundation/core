@@ -9134,8 +9134,8 @@ func TestApplyEphemeralClearsProof(t *testing.T) {
 	sfe.StateElement.MerkleProof = junk
 
 	txn := types.V2Transaction{
-		SiacoinInputs: []types.V2SiacoinInput{{Parent: sce}},
-		SiafundInputs: []types.V2SiafundInput{{Parent: sfe}},
+		SiacoinInputs: []types.V2SiacoinInput{{Parent: sce.Share()}},
+		SiafundInputs: []types.V2SiafundInput{{Parent: sfe.Share()}},
 	}
 	ms.ApplyV2Transaction(txn)
 
