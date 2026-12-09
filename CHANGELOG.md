@@ -1,3 +1,9 @@
+## 0.22.1 (2026-12-09)
+
+### Fixes
+
+- Fix currency overflow during validation
+
 ## 0.22.0 (2026-12-07)
 
 ### Breaking Changes
