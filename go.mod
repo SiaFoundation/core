@@ -3,7 +3,7 @@ module go.sia.tech/core // v0.22.1
 go 1.26.0
 
 require (
-	go.sia.tech/mux v1.5.5
+	go.sia.tech/mux v1.6.0
 	golang.org/x/crypto v0.61.0
 	golang.org/x/sys v0.51.0
 	lukechampine.com/frand v1.5.1

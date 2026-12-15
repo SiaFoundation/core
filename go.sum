@@ -1,7 +1,7 @@
 github.com/google/go-cmp v0.6.0 h1:ofyhxvXcZhMsU5ulbFiLKl/XBFqE1GSq7atu8tAmTRI=
 github.com/google/go-cmp v0.6.0/go.mod h1:17dUlkBOakJ0+DkrSSNjCkIjxS6bF9zb3elmeNGIjoY=
-go.sia.tech/mux v1.5.5 h1:WCLbzlo8pGPoqrW9dxOYf9YPerM6upy3RMzYpgFSLTg=
-go.sia.tech/mux v1.5.5/go.mod h1:R+W820Ra4xb3Z31JoEsjnTgqdj4g77qbxPZFGM+jbQ8=
+go.sia.tech/mux v1.6.0 h1:nvgBH8kUV82dpUMWmTrU926qlAsQTA7qjY7DO987LpY=
+go.sia.tech/mux v1.6.0/go.mod h1:6OzTNr/GZm6rV2dXHJAAfXEUcB051C2NMLvZRvTK4Ew=
 go.uber.org/goleak v1.3.0 h1:2K3zAYmnTNqV73imy9J1T3WC+gmCePx2hEGkimedGto=
 go.uber.org/goleak v1.3.0/go.mod h1:CoHD4mav9JJNrW/WLlf7HGZPjdw8EucARQHekz1X6bE=
 golang.org/x/crypto v0.61.0 h1:+NM0C+V6ik1W6g+IfnOCluS/oMe9xRcsUPWL5QRmLqU=
